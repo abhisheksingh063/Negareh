@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "negareh"
+version = "2.0.0"
+description = "Negareh (نگاره) — Iran's First Indigenous Local Persian Speech-to-Text (ASR) Platform & Training CLI, Commissioned by the Supreme Council of Education of Iran (1399 SH)"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Arshia Seyedjalili (ArshiaAi)", email = "seyedjalili.ai@gmail.com"}]
+requires-python = ">=3.10"
+keywords = ["persian", "asr", "speech-to-text", "wav2vec2", "ctc", "offline", "iran", "cli", "nlp"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: Persian",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "click>=8.1",
+    "rich>=13.7",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+asr = [
+    "torch>=2.1",
+    "torchaudio>=2.1",
+    "transformers>=4.40",
+    "soundfile>=0.12",
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "openpyxl>=3.1",
+    "jiwer>=3.0",
+    "tqdm>=4.66",
+]
+live = [
+    "sounddevice>=0.4.6",
+]
+web = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.7",
+]
+parquet = [
+    "pyarrow>=15.0",
+]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+negareh = "negareh.cli:cli"
+
+[tool.setuptools.packages.find]
+include = ["negareh*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

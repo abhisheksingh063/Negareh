@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 175" width="100%">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="50%" stop-color="#111C33"/>
+      <stop offset="100%" stop-color="#0B1120"/>
+    </linearGradient>
+    <linearGradient id="goldBorder" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#00FFCC"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="goldText" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="1196" height="171" rx="16" fill="url(#bg)" stroke="url(#goldBorder)" stroke-width="2.5"/>
+  <rect x="10" y="10" width="1180" height="155" rx="12" fill="none" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>
+  <!-- Decorative Persian geometric diamond corners -->
+  <g stroke="#F59E0B" stroke-opacity="0.55" fill="none" stroke-width="1.5">
+    <polygon points="36,88 52,72 68,88 52,104"/>
+    <polygon points="44,88 52,80 60,88 52,96" fill="#00FFCC" fill-opacity="0.22"/>
+    <polygon points="1132,88 1148,72 1164,88 1148,104"/>
+    <polygon points="1140,88 1148,80 1156,88 1148,96" fill="#00FFCC" fill-opacity="0.22"/>
+  </g>
+  <text x="600" y="42" text-anchor="middle" fill="#00FFCC" font-family="DejaVu Sans Mono, monospace" font-size="13" font-weight="700" letter-spacing="3">
+    NATIONAL AI HERITAGE MILESTONE · ESTABLISHED 1399 SH (2020–2021)
+  </text>
+  <text x="600" y="84" text-anchor="middle" fill="url(#goldText)" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="800" letter-spacing="0.5">
+    IRAN'S FIRST INDIGENOUS LOCAL PERSIAN SPEECH-TO-TEXT (ASR) MODEL
+  </text>
+  <text x="600" y="118" text-anchor="middle" fill="#E2E8F0" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="600">
+    Commissioned by the Supreme Council of Education of Iran · 100% Air-Gapped Offline Execution
+  </text>
+  <text x="600" y="148" text-anchor="middle" fill="#94A3B8" font-family="DejaVu Sans Mono, monospace" font-size="12.5" letter-spacing="1">
+    WAV2VEC2-XLSR-53 CTC (315M)  ·  40-TOKEN PERSIAN ZWNJ ALPHABET  ·  ZERO CLOUD API DEPENDENCY  ·  DEV BY ARSHIAAI
+  </text>
+</svg>
