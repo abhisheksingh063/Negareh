@@ -1,0 +1,37 @@
+# Contributing to Negareh (مشارکت در نگاره)
+
+Welcome to **Negareh (نگاره)** — *Iran's First Indigenous Local Persian Speech-to-Text (ASR) Model* (Est. 1399 SH · Supreme Council of Education of Iran).  
+از مشارکت پژوهشگران و توسعه‌دهندگان حوزه پردازش گفتار و زبان فارسی استقبال می‌کنیم.
+
+## High-Impact Ways to Contribute
+
+1. **Persian Acoustic Normalizer & Language Model Decoding (`negareh/core/normalizer.py`)**
+   - Improve Persian number-to-word verbalization, ZWNJ (`نیم‌فاصله`) edge cases, or add optional KenLM / `pyctcdecode` beam-search decoding.
+2. **Audio Pipeline & Edge Deployment (`negareh/core/audio.py`, `negareh/core/engine.py`)**
+   - Add WebRTC/Silero VAD options, ONNX Runtime accelerated inference, or speaker diarization hooks.
+3. **Training & Benchmark Scripts (`negareh/training/`, `negareh/data/`)**
+   - Add dataset adapters (Common Voice FA, Mana-TTS, PESTE benchmark) or distributed multi-GPU training helpers.
+4. **Next.js 15 Architectural Pro-Audio Studio (`web/`)**
+   - Enhance live waveform scrubbing, inline Persian transcript editing, or WebSocket streaming captions.
+
+## Local Development Setup
+
+```bash
+git clone https://github.com/arshiaseyedjalili/Negareh.git
+cd Negareh
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest -v
+```
+
+For the Next.js 15 Studio:
+
+```bash
+cd web && npm install && npm run build
+```
+
+## Pull Request Checklist
+
+- [ ] All unit tests pass (`pytest -v`).
+- [ ] Next.js Studio compiles cleanly (`cd web && npm run build`) if UI files changed.
+- [ ] No large binary weights (`.pth`, `.bin`, `.onnx`, `.wav`) are committed to Git history.

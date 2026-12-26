@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 GitHub Discussions (Persian ASR Research & Feedback)
+    url: https://github.com/arshiaseyedjalili/Negareh/discussions
+    about: Discuss Persian speech datasets, WER benchmarks, ONNX/INT8 optimization, or share ideas.
