@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+title: "Negareh: Iran's First Indigenous Local Offline Persian Speech-to-Text Model (1399 SH)"
+message: "If you use this software or research in your work, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: "Seyedjalili"
+    given-names: "Arshia"
+    alias: "ArshiaAi"
+    email: "seyedjalili.ai@gmail.com"
+    affiliation: "University of Tehran / Ayandeh.ai"
+repository-code: "https://github.com/arshiaseyedjalili/Negareh"
+url: "https://github.com/arshiaseyedjalili/Negareh"
+abstract: "First indigenous Iranian local offline Persian Automatic Speech Recognition (ASR) platform built on 315M Wav2Vec2-XLSR-53 CTC, commissioned by the Supreme Council of Education of Iran in 1399 SH (2020/2021)."
+keywords:
+  - "persian-asr"
+  - "speech-to-text"
+  - "wav2vec2"
+  - "offline-ai"
+  - "iran-ai"
+  - "ctc"
+license: MIT
+version: "2.0.0"
+date-released: "2026-12-26"
