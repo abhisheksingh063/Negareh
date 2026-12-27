@@ -18,6 +18,7 @@ from . import PROVENANCE_EN, PROVENANCE_FA, __version__
 from .core.audio import format_transcript
 from .core.engine import NegarehASREngine, inspect_architecture_config
 from .core.normalizer import audit_vocab_coverage, compute_wer_cer, load_vocab, normalize_persian_text
+from .core.vad import SileroVADUnavailableError
 from .data.prepare import prepare_from_media_dir, read_manifest, split_manifest
 from .training.trainer import TrainConfig, build_training_plan, run_training
 
@@ -76,8 +77,15 @@ def cmd_info(show_vocab: bool) -> None:
 @click.option("--out", "output_file", default=None, help="Write transcript/subtitle to file.")
 @click.option("--device", default="auto", type=click.Choice(["auto", "cuda", "mps", "cpu"]), show_default=True)
 @click.option("--fp16", is_flag=True, help="Enable FP16 inference on CUDA GPUs.")
-@click.option("--min-chunk", default=8.0, show_default=True, help="Minimum silence-aware segment length (seconds).")
-@click.option("--max-chunk", default=20.0, show_default=True, help="Maximum silence-aware segment length (seconds).")
+@click.option("--min-chunk", default=8.0, show_default=True, help="Minimum silence-aware segment length (seconds, RMS backend).")
+@click.option("--max-chunk", default=20.0, show_default=True, help="Maximum segment length (seconds, both backends).")
+@click.option(
+    "--vad",
+    default="rms",
+    type=click.Choice(["rms", "silero"]),
+    show_default=True,
+    help="Chunking backend: 'rms' built-in silence-aware chunker, or 'silero' Silero VAD speech segmentation (requires pip install 'negareh[vad]').",
+)
 def cmd_transcribe(
     input_path: str,
     model_dir: str,
@@ -88,10 +96,14 @@ def cmd_transcribe(
     fp16: bool,
     min_chunk: float,
     max_chunk: float,
+    vad: str,
 ) -> None:
     """Transcribe any Persian audio or video file completely offline (TXT / SRT / VTT / JSON)."""
     engine = NegarehASREngine(model_dir=model_dir, checkpoint_path=checkpoint, device=device, fp16=fp16)
-    res = engine.transcribe_file(input_path, min_chunk_s=min_chunk, max_chunk_s=max_chunk)
+    try:
+        res = engine.transcribe_file(input_path, min_chunk_s=min_chunk, max_chunk_s=max_chunk, vad=vad)
+    except SileroVADUnavailableError as exc:
+        raise click.ClickException(str(exc)) from exc
     formatted = format_transcript(res.segments, fmt=fmt)
 
     if output_file:
