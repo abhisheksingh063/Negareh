@@ -1,0 +1,183 @@
+"""Tests for the optional Silero VAD backend.
+
+The Silero model/loader is always stubbed: no model download, no network,
+and the ``vad`` extra (silero-vad / onnxruntime) does not need to be
+installed to run this suite.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import sys
+import tomllib
+
+from click.testing import CliRunner
+import pytest
+
+from negareh.cli import cli
+from negareh.core import vad as vad_module
+from negareh.core.audio import (
+    TARGET_SAMPLE_RATE,
+    chunks_from_speech_segments,
+    write_wav_pcm16,
+)
+from negareh.core.engine import NegarehASREngine
+from negareh.core.vad import SileroVADUnavailableError, silero_speech_segments
+
+
+def _synthetic_silence_speech_silence(sr: int = TARGET_SAMPLE_RATE):
+    """1s silence + 2s tone + 1s silence."""
+    samples = [0.0] * sr
+    samples += [0.35 * math.sin(2.0 * math.pi * 440.0 * (i / sr)) for i in range(2 * sr)]
+    samples += [0.0] * sr
+    return samples
+
+
+def _energy_stub_loader(captured: dict):
+    """Fake Silero loader: 'model' that finds non-silent runs, like the real
+    get_speech_timestamps return shape (list of {'start','end'} in samples)."""
+
+    def fake_get_speech_timestamps(waveform, model, **kwargs):
+        captured.update(kwargs)
+        captured["model"] = model
+        # Frame-based energy (10 ms frames), like a real VAD's windowing,
+        # so sine zero-crossings don't fragment the segment.
+        frame = max(1, kwargs["sampling_rate"] // 100)
+        segments = []
+        start = None
+        for i in range(0, len(waveform), frame):
+            loud = max((abs(x) for x in waveform[i : i + frame]), default=0.0) > 0.01
+            if loud and start is None:
+                start = i
+            elif not loud and start is not None:
+                segments.append({"start": start, "end": i})
+                start = None
+        if start is not None:
+            segments.append({"start": start, "end": len(waveform)})
+        return segments
+
+    return lambda: ("stub-model", fake_get_speech_timestamps)
+
+
+def test_silero_excludes_leading_and_trailing_silence():
+    sr = TARGET_SAMPLE_RATE
+    samples = _synthetic_silence_speech_silence(sr)
+    captured: dict = {}
+
+    segments = silero_speech_segments(
+        samples, sr, threshold=0.5, min_silence_ms=300, _loader=_energy_stub_loader(captured)
+    )
+
+    # Speech is 1.0s..3.0s; allow a few ms of sine zero-crossing slack.
+    assert len(segments) == 1
+    start, end = segments[0]
+    assert sr <= start <= sr + sr // 100
+    assert 3 * sr - sr // 100 <= end <= 3 * sr
+    # Options are forwarded to Silero with sample (not second) timestamps.
+    assert captured["sampling_rate"] == sr
+    assert captured["threshold"] == 0.5
+    assert captured["min_silence_duration_ms"] == 300
+    assert captured["return_seconds"] is False
+
+
+def test_silero_segment_conversion_clamps_and_merges():
+    sr = TARGET_SAMPLE_RATE
+    raw = [
+        {"start": -100, "end": 1_000},
+        {"start": 500, "end": 2_000},  # overlaps previous -> merged
+        {"start": 3_000, "end": 2_500},  # invalid (end <= start) -> dropped
+        (4_000, 10**9),  # tuple form, clamped to waveform length
+    ]
+    loader = lambda: ("stub-model", lambda waveform, model, **kwargs: raw)
+
+    segments = silero_speech_segments([0.1] * (5 * sr), sr, _loader=loader)
+
+    assert segments == [(0, 2_000), (4_000, 5 * sr)]
+
+
+def test_silero_empty_waveform_never_loads_model():
+    def exploding_loader():
+        raise AssertionError("loader must not be called for empty input")
+
+    assert silero_speech_segments([], TARGET_SAMPLE_RATE, _loader=exploding_loader) == []
+
+
+def test_silero_rejects_unsupported_sample_rate_and_bad_options():
+    loader = _energy_stub_loader({})
+    with pytest.raises(ValueError, match="sample rates"):
+        silero_speech_segments([0.1] * 100, 44_100, _loader=loader)
+    with pytest.raises(ValueError, match="threshold"):
+        silero_speech_segments([0.1] * 100, TARGET_SAMPLE_RATE, threshold=1.5, _loader=loader)
+    with pytest.raises(ValueError, match="min_silence_ms"):
+        silero_speech_segments([0.1] * 100, TARGET_SAMPLE_RATE, min_silence_ms=-1, _loader=loader)
+
+
+def test_missing_vad_extra_error(monkeypatch):
+    # ``None`` in sys.modules makes ``import silero_vad`` raise ImportError,
+    # simulating an install without the ``vad`` extra.
+    monkeypatch.setitem(sys.modules, "silero_vad", None)
+    with pytest.raises(SileroVADUnavailableError, match=r"pip install 'negareh\[vad\]'"):
+        silero_speech_segments([0.1] * TARGET_SAMPLE_RATE, TARGET_SAMPLE_RATE)
+
+
+def test_chunks_from_speech_segments_excludes_silence_and_caps_max_chunk():
+    sr = TARGET_SAMPLE_RATE
+    samples = _synthetic_silence_speech_silence(sr)
+
+    chunks = chunks_from_speech_segments(samples, [(sr, 3 * sr)], sample_rate=sr, max_chunk_s=20.0)
+    assert len(chunks) == 1
+    assert chunks[0].start_s == 1.0
+    assert chunks[0].end_s == 3.0
+    assert len(chunks[0].samples) == 2 * sr
+
+    # A 50s speech segment is capped into 20s + 20s + 10s pieces.
+    long_samples = [0.1] * (50 * sr)
+    capped = chunks_from_speech_segments(
+        long_samples, [(0, 50 * sr)], sample_rate=sr, max_chunk_s=20.0
+    )
+    assert [(c.start_s, c.end_s) for c in capped] == [(0.0, 20.0), (20.0, 40.0), (40.0, 50.0)]
+    assert [c.index for c in capped] == [1, 2, 3]
+    assert all(len(c.samples) <= 20 * sr for c in capped)
+
+
+def test_engine_rejects_unknown_vad_backend():
+    engine = NegarehASREngine(model_dir="./Model")
+    with pytest.raises(ValueError, match="vad backend"):
+        engine.transcribe_file("whatever.wav", vad="webrtc")
+
+
+def test_cli_vad_option_help_and_missing_extra(tmp_path: Path, monkeypatch):
+    runner = CliRunner()
+    res_help = runner.invoke(cli, ["transcribe", "--help"])
+    assert res_help.exit_code == 0
+    assert "--vad" in res_help.output
+    assert "rms" in res_help.output and "silero" in res_help.output
+    assert "negareh[vad]" in res_help.output
+
+    wav_file = tmp_path / "session.wav"
+    write_wav_pcm16(wav_file, _synthetic_silence_speech_silence(), TARGET_SAMPLE_RATE)
+
+    def missing_loader():
+        raise SileroVADUnavailableError(
+            "Silero VAD backend requires the optional 'vad' extra; "
+            "install with pip install 'negareh[vad]'"
+        )
+
+    monkeypatch.setattr(vad_module, "_load_silero_vad", missing_loader)
+    res = runner.invoke(cli, ["transcribe", str(wav_file), "--vad", "silero"])
+    assert res.exit_code != 0
+    assert "pip install 'negareh[vad]'" in res.output
+
+
+def test_vad_extra_declared_and_not_mandatory():
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+
+    vad_extra = project["optional-dependencies"]["vad"]
+    assert any(dep.startswith("silero-vad") for dep in vad_extra)
+    assert any(dep.startswith("onnxruntime") for dep in vad_extra)
+
+    mandatory = " ".join(project["dependencies"]).lower()
+    assert "silero" not in mandatory
+    assert "onnxruntime" not in mandatory

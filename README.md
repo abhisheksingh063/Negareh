@@ -65,7 +65,7 @@
 | **Acoustic Front-End** | 7-layer 1D CNN (`conv_dim=512`, kernels `[10,3,3,3,3,2,2]`, strides `[5,2,2,2,2,2,2]`, GELU) | Downsamples `16 kHz` mono PCM audio by **320×** into **50 Hz** latent acoustic frames (`20 ms` temporal resolution). |
 | **Contextual Encoder** | 24-layer Transformer (`hidden_size=1024`, `16` heads, `intermediate_size=4096`, Stable Pre-LN, `LayerDrop=0.1`) | Captures long-range Persian phonetic, prosodic & syntactic context (`~315M` parameters, `SpecAugment` time masking). |
 | **Persian CTC Vocabulary** | **40 Tailored Tokens** (`config/vocab.json`): `<pad>`, `<s>`, `</s>`, `<unk>`, `\|`, 34 Persian letters `آ`–`ی` + **`ZWNJ` (`\u200c` نیم‌فاصله)** | Preserves genuine Persian orthography including half-space (`نیم‌فاصله`) and eliminates Arabic glyph drift (`ك`/`ي`/`ة`). |
-| **Long-Form Chunking** | RMS energy-based **Silence-Aware Chunker** (`8–20s` bounds, `-38 dBFS` threshold) | Splits multi-hour council MP4/MKV/WAV recordings cleanly at natural pauses without severing Persian words mid-syllable. |
+| **Long-Form Chunking** | RMS energy-based **Silence-Aware Chunker** (`8–20s` bounds, `-38 dBFS` threshold, default) or optional **Silero VAD** backend (`--vad silero`) | Splits multi-hour council MP4/MKV/WAV recordings cleanly at natural pauses without severing Persian words mid-syllable; the Silero backend chunks only detected speech, still capped at `--max-chunk`. |
 | **Training & Fine-Tuning** | PyTorch AMP (`FP16`/`BF16`), `CTCLoss(zero_infinity=True)`, CNN feature-encoder freezing, Gradient Accumulation & Cosine LR Warmup | Fine-tunes cleanly from base XLSR-53 or resumes from `.pth` checkpoints (e.g. `model_epoch_135.pth`) with live WER/CER & Best-WER checkpointing. |
 | **Local Edge Export** | **ONNX** (dynamic batch/time axes) & **Dynamic INT8 Quantization** | Enables ultra-fast, air-gapped CPU deployment on standard institutional workstations without GPUs. |
 
@@ -94,6 +94,9 @@ pip install -e ".[dev]"
 
 # Full PyTorch / Transformers / Audio ASR + Training + FastAPI Studio
 pip install -e ".[asr,web,parquet]"
+
+# Optional Silero VAD chunking backend (ONNX Runtime; not a mandatory dependency)
+pip install -e ".[vad]"
 ```
 
 > **Model Weights Note:** Pretrained / fine-tuned weight binaries (`pytorch_model.bin` / `model_epoch_135.pth`, ~1.2 GB) are excluded from Git history due to GitHub's 100 MB file limit. Place your local weights inside `./Model/` (alongside `config/config.json`, `config/preprocessor_config.json`, `config/vocab.json`) or pass `--model-dir` / `--checkpoint`.
@@ -109,6 +112,11 @@ negareh transcribe session_budget.mp4 \
   --model-dir ./Model \
   --checkpoint "./Fine Tuning File/model_epoch_135.pth" \
   --format srt --out session_budget.srt
+
+# Optional: chunk with Silero VAD instead of the default RMS silence-aware
+# chunker (--vad rms). Only detected speech is transcribed; segments are
+# still capped at --max-chunk seconds. Requires: pip install 'negareh[vad]'
+negareh transcribe session_budget.mp4 --model-dir ./Model --vad silero --format srt
 
 # Real-time 100% offline Persian microphone dictation (terminal + rolling log file)
 negareh live --model-dir ./Model --window 6.0 --log-file live_minutes.txt
@@ -162,8 +170,9 @@ npm run dev
 
 ```bash
 pytest -v
-# 6 passed in 0.19s — verifying provenance, 315M architecture config, 40-token Persian CTC
-# encode/decode + ZWNJ preservation, WER/CER math, silence-aware WAV chunking, SRT/VTT/JSON & CLI!
+# 15 passed — verifying provenance, 315M architecture config, 40-token Persian CTC
+# encode/decode + ZWNJ preservation, WER/CER math, silence-aware WAV chunking,
+# optional Silero VAD backend (model stubbed, no download), SRT/VTT/JSON & CLI!
 ```
 
 ```bash

@@ -11,11 +11,13 @@ from typing import Any, Dict, List, Optional, Sequence
 from .audio import (
     TARGET_SAMPLE_RATE,
     TranscriptSegment,
+    chunks_from_speech_segments,
     extract_wav_16k_mono,
     read_wav_pcm16,
     split_silence_aware,
 )
 from .normalizer import load_vocab, normalize_persian_text
+from .vad import silero_speech_segments
 
 
 @dataclass
@@ -146,8 +148,18 @@ class NegarehASREngine:
         min_chunk_s: float = 8.0,
         max_chunk_s: float = 20.0,
         silence_dbfs: float = -38.0,
+        vad: str = "rms",
     ) -> TranscriptionResult:
-        """Transcribe any local audio/video file using silence-aware chunking."""
+        """Transcribe any local audio/video file using silence-aware chunking.
+
+        ``vad="rms"`` (default) uses the built-in RMS silence-aware chunker.
+        ``vad="silero"`` uses the optional Silero VAD backend (requires
+        ``pip install 'negareh[vad]'``): only detected speech is chunked,
+        still capped at ``max_chunk_s`` per chunk. ``min_chunk_s`` and
+        ``silence_dbfs`` only apply to the RMS backend.
+        """
+        if vad not in ("rms", "silero"):
+            raise ValueError(f"Unsupported vad backend '{vad}'. Choose 'rms' or 'silero'.")
         src = Path(media_path)
         t0 = time.perf_counter()
 
@@ -167,13 +179,22 @@ class NegarehASREngine:
 
         try:
             duration_s = len(samples) / max(1, sr)
-            chunks = split_silence_aware(
-                samples,
-                sample_rate=sr,
-                min_chunk_s=min_chunk_s,
-                max_chunk_s=max_chunk_s,
-                silence_dbfs=silence_dbfs,
-            )
+            if vad == "silero":
+                speech_segments = silero_speech_segments(samples, sr)
+                chunks = chunks_from_speech_segments(
+                    samples,
+                    speech_segments,
+                    sample_rate=sr,
+                    max_chunk_s=max_chunk_s,
+                )
+            else:
+                chunks = split_silence_aware(
+                    samples,
+                    sample_rate=sr,
+                    min_chunk_s=min_chunk_s,
+                    max_chunk_s=max_chunk_s,
+                    silence_dbfs=silence_dbfs,
+                )
             segments: List[TranscriptSegment] = []
             for ch in chunks:
                 txt, conf = self.transcribe_samples(ch.samples, sr)

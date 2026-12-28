@@ -159,6 +159,43 @@ def split_silence_aware(
     return chunks
 
 
+def chunks_from_speech_segments(
+    samples: Sequence[float],
+    segments: Sequence[Tuple[int, int]],
+    sample_rate: int = TARGET_SAMPLE_RATE,
+    max_chunk_s: float = 20.0,
+) -> List[AudioSegmentChunk]:
+    """Turn VAD speech segments ``(start_sample, end_sample)`` into ASR chunks.
+
+    Silence outside the segments is excluded entirely. A segment longer than
+    ``max_chunk_s`` is cut into consecutive pieces of at most ``max_chunk_s``
+    so the same max-chunk cap as the RMS chunker always holds.
+    """
+    if max_chunk_s <= 0:
+        raise ValueError(f"max_chunk_s must be > 0, got {max_chunk_s}.")
+    n = len(samples)
+    max_len = max(1, int(max_chunk_s * sample_rate))
+
+    chunks: List[AudioSegmentChunk] = []
+    idx = 1
+    for seg_start, seg_end in segments:
+        start = max(0, min(n, int(seg_start)))
+        end = max(0, min(n, int(seg_end)))
+        while start < end:
+            piece_end = min(end, start + max_len)
+            chunks.append(
+                AudioSegmentChunk(
+                    index=idx,
+                    start_s=round(start / sample_rate, 3),
+                    end_s=round(piece_end / sample_rate, 3),
+                    samples=list(samples[start:piece_end]),
+                )
+            )
+            idx += 1
+            start = piece_end
+    return chunks
+
+
 def _fmt_srt_time(seconds: float) -> str:
     ms_total = int(round(max(0.0, seconds) * 1000))
     h, rem = divmod(ms_total, 3_600_000)
