@@ -99,6 +99,14 @@ pip install -e ".[asr,web,parquet]"
 pip install -e ".[vad]"
 ```
 
+> **Silero VAD note:** Negareh loads the Silero model through ONNX Runtime and
+> does not import PyTorch itself on that path (Torch is only an explicit
+> fallback if ONNX is unavailable). The upstream `silero-vad` package
+> currently declares PyTorch as an unconditional dependency, so installing
+> `.[vad]` may still pull PyTorch in transitively; a fully Torch-free install
+> would require vendoring the Silero model and driving it through ONNX
+> Runtime directly.
+
 > **Model Weights Note:** Pretrained / fine-tuned weight binaries (`pytorch_model.bin` / `model_epoch_135.pth`, ~1.2 GB) are excluded from Git history due to GitHub's 100 MB file limit. Place your local weights inside `./Model/` (alongside `config/config.json`, `config/preprocessor_config.json`, `config/vocab.json`) or pass `--model-dir` / `--checkpoint`.
 
 ### 2. Inference CLI (Usage / استفاده)

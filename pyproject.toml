@@ -45,6 +45,7 @@ live = [
 vad = [
     "silero-vad>=5.0",
     "onnxruntime>=1.16",
+    "numpy>=1.26",
 ]
 web = [
     "fastapi>=0.115",
