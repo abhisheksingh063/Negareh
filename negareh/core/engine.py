@@ -17,7 +17,7 @@ from .audio import (
     split_silence_aware,
 )
 from .normalizer import load_vocab, normalize_persian_text
-from .vad import silero_speech_segments
+from .vad import ensure_silero_vad_available, silero_speech_segments
 
 
 @dataclass
@@ -160,6 +160,9 @@ class NegarehASREngine:
         """
         if vad not in ("rms", "silero"):
             raise ValueError(f"Unsupported vad backend '{vad}'. Choose 'rms' or 'silero'.")
+        if vad == "silero":
+            # Fail fast on a missing 'vad' extra, before decoding any audio.
+            ensure_silero_vad_available()
         src = Path(media_path)
         t0 = time.perf_counter()
 

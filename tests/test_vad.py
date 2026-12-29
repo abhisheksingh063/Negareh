@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 import sys
 import tomllib
+import types
 
 from click.testing import CliRunner
 import pytest
@@ -23,7 +24,11 @@ from negareh.core.audio import (
     write_wav_pcm16,
 )
 from negareh.core.engine import NegarehASREngine
-from negareh.core.vad import SileroVADUnavailableError, silero_speech_segments
+from negareh.core.vad import (
+    SileroVADUnavailableError,
+    ensure_silero_vad_available,
+    silero_speech_segments,
+)
 
 
 def _synthetic_silence_speech_silence(sr: int = TARGET_SAMPLE_RATE):
@@ -177,7 +182,117 @@ def test_vad_extra_declared_and_not_mandatory():
     vad_extra = project["optional-dependencies"]["vad"]
     assert any(dep.startswith("silero-vad") for dep in vad_extra)
     assert any(dep.startswith("onnxruntime") for dep in vad_extra)
+    assert any(dep.startswith("numpy") for dep in vad_extra)
 
     mandatory = " ".join(project["dependencies"]).lower()
     assert "silero" not in mandatory
     assert "onnxruntime" not in mandatory
+
+
+def _stub_silero_module(captured: dict, *, onnx_available: bool = True):
+    module = types.ModuleType("silero_vad")
+
+    def load_silero_vad(onnx: bool = False):
+        captured["onnx"] = onnx
+        if onnx and not onnx_available:
+            raise ImportError("onnxruntime is not installed")
+        return "stub-model"
+
+    def get_speech_timestamps(waveform, model, **kwargs):
+        captured["waveform"] = waveform
+        captured["model"] = model
+        captured["kwargs"] = kwargs
+        return [{"start": 0, "end": 2}]
+
+    module.load_silero_vad = load_silero_vad
+    module.get_speech_timestamps = get_speech_timestamps
+    return module
+
+
+def test_onnx_loader_does_not_import_torch(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setitem(sys.modules, "silero_vad", _stub_silero_module(captured))
+    # ``None`` in sys.modules makes ``import torch`` raise ImportError, so
+    # the ONNX path succeeding proves Negareh never imports Torch on it.
+    monkeypatch.setitem(sys.modules, "torch", None)
+
+    model, get_speech_timestamps = vad_module._load_silero_vad()
+    raw = get_speech_timestamps([0.1, -0.2], model, sampling_rate=TARGET_SAMPLE_RATE)
+
+    assert captured["onnx"] is True
+    assert raw == [{"start": 0, "end": 2}]
+    try:
+        import numpy as np
+    except ImportError:
+        assert captured["waveform"] == [0.1, -0.2]
+    else:
+        assert isinstance(captured["waveform"], np.ndarray)
+        assert captured["waveform"].dtype == np.float32
+        assert captured["waveform"].tolist() == pytest.approx([0.1, -0.2])
+
+
+def test_torch_fallback_only_when_onnx_unavailable(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setitem(
+        sys.modules, "silero_vad", _stub_silero_module(captured, onnx_available=False)
+    )
+    torch_stub = types.ModuleType("torch")
+    torch_stub.float32 = "float32"
+    torch_stub.as_tensor = lambda waveform, dtype=None: ("tensor", list(waveform), dtype)
+    monkeypatch.setitem(sys.modules, "torch", torch_stub)
+
+    model, get_speech_timestamps = vad_module._load_silero_vad()
+    get_speech_timestamps([0.1, -0.2], model, sampling_rate=TARGET_SAMPLE_RATE)
+
+    assert captured["onnx"] is False  # fell back to the default (Torch) loader
+    assert captured["waveform"] == ("tensor", [0.1, -0.2], "float32")
+
+
+def test_ensure_silero_vad_available_presence_check(monkeypatch):
+    monkeypatch.setitem(sys.modules, "silero_vad", types.ModuleType("silero_vad"))
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.ModuleType("onnxruntime"))
+    monkeypatch.setitem(sys.modules, "torch", None)
+    ensure_silero_vad_available()  # ONNX runtime present: no Torch needed
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    with pytest.raises(SileroVADUnavailableError, match=r"negareh\[vad\]"):
+        ensure_silero_vad_available()
+
+    monkeypatch.setitem(sys.modules, "silero_vad", None)
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.ModuleType("onnxruntime"))
+    with pytest.raises(SileroVADUnavailableError, match=r"negareh\[vad\]"):
+        ensure_silero_vad_available()
+
+
+def test_early_check_raises_before_decoding(tmp_path: Path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "silero_vad", None)
+    engine = NegarehASREngine(model_dir="./Model")
+    # A nonexistent/corrupt file would fail decoding; the missing-extra
+    # error must surface first when vad="silero".
+    with pytest.raises(SileroVADUnavailableError, match=r"pip install 'negareh\[vad\]'"):
+        engine.transcribe_file(tmp_path / "does-not-exist.mp3", vad="silero")
+
+    # The default RMS backend is untouched by the early check.
+    with pytest.raises(Exception) as excinfo:
+        engine.transcribe_file(tmp_path / "does-not-exist.mp3", vad="rms")
+    assert not isinstance(excinfo.value, SileroVADUnavailableError)
+
+
+def test_silero_onnx_numpy_waveform_end_to_end():
+    """Integration: real silero-vad + ONNX, NumPy waveform in.
+
+    Skipped unless the ``vad`` extra is installed. Proves the NumPy path
+    end to end: upstream ``get_speech_timestamps`` casts non-tensor audio
+    to a tensor before chunks reach ``OnnxWrapper`` (which calls
+    ``x.dim()``), so no Torch tensor needs to be built in Negareh's code.
+    """
+    pytest.importorskip("silero_vad")
+    pytest.importorskip("onnxruntime")
+    np = pytest.importorskip("numpy")
+
+    model, get_speech_timestamps = vad_module._load_silero_vad()
+    waveform = np.zeros(TARGET_SAMPLE_RATE, dtype=np.float32)  # 1s silence
+    segments = get_speech_timestamps(
+        waveform, model, sampling_rate=TARGET_SAMPLE_RATE
+    )
+    assert segments == []  # silence: ran end to end, no speech found
