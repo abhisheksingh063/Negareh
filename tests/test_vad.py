@@ -276,3 +276,23 @@ def test_early_check_raises_before_decoding(tmp_path: Path, monkeypatch):
     with pytest.raises(Exception) as excinfo:
         engine.transcribe_file(tmp_path / "does-not-exist.mp3", vad="rms")
     assert not isinstance(excinfo.value, SileroVADUnavailableError)
+
+
+def test_silero_onnx_numpy_waveform_end_to_end():
+    """Integration: real silero-vad + ONNX, NumPy waveform in.
+
+    Skipped unless the ``vad`` extra is installed. Proves the NumPy path
+    end to end: upstream ``get_speech_timestamps`` casts non-tensor audio
+    to a tensor before chunks reach ``OnnxWrapper`` (which calls
+    ``x.dim()``), so no Torch tensor needs to be built in Negareh's code.
+    """
+    pytest.importorskip("silero_vad")
+    pytest.importorskip("onnxruntime")
+    np = pytest.importorskip("numpy")
+
+    model, get_speech_timestamps = vad_module._load_silero_vad()
+    waveform = np.zeros(TARGET_SAMPLE_RATE, dtype=np.float32)  # 1s silence
+    segments = get_speech_timestamps(
+        waveform, model, sampling_rate=TARGET_SAMPLE_RATE
+    )
+    assert segments == []  # silence: ran end to end, no speech found
