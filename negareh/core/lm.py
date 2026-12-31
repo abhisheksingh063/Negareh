@@ -2,9 +2,12 @@
 
 Greedy CTC argmax decoding is Negareh's default and needs no extra
 dependencies. When a KenLM language model is supplied (``--lm-path``),
-decoding instead goes through ``pyctcdecode`` beam search, which can
-lower Persian WER on spontaneous or domain-specific speech. Those
-dependencies live in the ``lm`` extra only and are imported lazily::
+decoding instead goes through ``pyctcdecode`` beam search. The LM
+weighting parameters (``alpha``/``beta``) are not exposed by Negareh
+yet, so pyctcdecode's defaults apply, and no Persian WER numbers have
+been measured for this path yet -- treat any accuracy change as
+unbenchmarked until an evaluation is published. Those dependencies
+live in the ``lm`` extra only and are imported lazily::
 
     pip install 'negareh[lm]'
 
@@ -52,11 +55,17 @@ def _module_available(name: str) -> bool:
 def ensure_lm_available() -> None:
     """Fail fast if the ``lm`` extra is missing, before decoding audio.
 
-    Cheap presence check only: it imports nothing heavy and loads no
-    model. Raises :class:`LMDecoderUnavailableError` otherwise.
+    Both ``pyctcdecode`` and ``kenlm`` are required: pyctcdecode alone
+    cannot load a KenLM model. Cheap presence check only: it imports
+    nothing heavy and loads no model. Raises
+    :class:`LMDecoderUnavailableError` naming the missing module(s)
+    otherwise.
     """
-    if not _module_available("pyctcdecode"):
-        raise LMDecoderUnavailableError(MISSING_EXTRA_MESSAGE)
+    missing = [name for name in ("pyctcdecode", "kenlm") if not _module_available(name)]
+    if missing:
+        raise LMDecoderUnavailableError(
+            f"{MISSING_EXTRA_MESSAGE} (missing module(s): {', '.join(missing)})"
+        )
 
 
 def labels_from_vocab(vocab: Mapping[str, int]) -> List[str]:
@@ -90,6 +99,9 @@ def build_lm_decoder(
     ``decoder_factory`` defaults to ``pyctcdecode.build_ctcdecoder``;
     tests pass a stub factory instead. A missing ``lm`` extra raises
     :class:`LMDecoderUnavailableError` with the install message.
+    ``alpha``/``beta`` LM weighting is not exposed, so pyctcdecode's
+    defaults are used; no Persian WER benchmark exists for this path
+    yet.
     """
     labels = labels_from_vocab(vocab)
     if decoder_factory is None:
@@ -120,11 +132,12 @@ def decode_with_lm(logits: Any, decoder: Any, beam_width: int = 100) -> str:
 def greedy_ctc_decode(logits: Sequence[Sequence[float]], vocab: Mapping[str, int]) -> str:
     """Greedy CTC argmax decode of ``(frames, vocab)`` logits.
 
-    This is the zero-extra-dependency fallback semantics the engine's
-    processor decode implements: collapse repeated tokens, drop the
-    blank (``<pad>``) and other specials, render ``|`` as a space.
-    Kept dependency-free so the fallback can be tested on synthetic
-    logits without PyTorch.
+    Test/reference helper only: the engine does not call this -- its
+    production greedy path is the processor's ``batch_decode``. This
+    mirrors those fallback semantics (collapse repeated tokens, drop
+    the blank (``<pad>``) and other specials, render ``|`` as a space)
+    in dependency-free form so they can be tested on synthetic logits
+    without PyTorch.
     """
     id_to_token: Dict[int, str] = {idx: token for token, idx in vocab.items()}
     pieces: List[str] = []

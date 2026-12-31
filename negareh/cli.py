@@ -104,10 +104,10 @@ def cmd_transcribe(
     vad: str,
 ) -> None:
     """Transcribe any Persian audio or video file completely offline (TXT / SRT / VTT / JSON)."""
-    engine = NegarehASREngine(model_dir=model_dir, checkpoint_path=checkpoint, device=device, fp16=fp16, lm_path=lm_path, beam_width=beam_width)
     try:
+        engine = NegarehASREngine(model_dir=model_dir, checkpoint_path=checkpoint, device=device, fp16=fp16, lm_path=lm_path, beam_width=beam_width)
         res = engine.transcribe_file(input_path, min_chunk_s=min_chunk, max_chunk_s=max_chunk, vad=vad)
-    except (SileroVADUnavailableError, LMDecoderUnavailableError) as exc:
+    except (SileroVADUnavailableError, LMDecoderUnavailableError, FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     formatted = format_transcript(res.segments, fmt=fmt)
 

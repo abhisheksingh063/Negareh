@@ -92,6 +92,18 @@ class NegarehASREngine:
         if beam_width < 1:
             raise ValueError(f"beam_width must be at least 1, got {beam_width}.")
         self.lm_path = Path(lm_path) if lm_path else None
+        if self.lm_path is not None:
+            # Validate here, not only in the CLI, so API users get a
+            # clear error immediately instead of after model/audio load.
+            if not self.lm_path.exists():
+                raise FileNotFoundError(
+                    f"KenLM language model file does not exist: {self.lm_path}"
+                )
+            if not self.lm_path.is_file():
+                raise ValueError(
+                    f"KenLM language model path is not a file: {self.lm_path}"
+                )
+            ensure_lm_available()
         self.beam_width = beam_width
         self._lm_decoder: Any = None
 
